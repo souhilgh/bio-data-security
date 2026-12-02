@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """
-BioShield - CryptoBox, brique 1
-César, Substitution, Transposition par colonnes (sans bibliothèque de cryptographie).
-Interface : Tkinter (inclus avec Python).   Lancer :  python bioshield.py
+BioShield - CryptoBox (Brique 1 + TP2 Vigenère)
+César, Substitution, Transposition par colonnes, Vigenère + Casseur de Vigenère
+(L connue, ou L inconnue avec balayage automatique L = 2..10)
+Sans bibliothèque de cryptographie. Interface : Tkinter.   Lancer :  python app_final.py
 """
+from collections import Counter
 import random
 import string
 import sys
@@ -16,13 +18,18 @@ ALPHA = string.ascii_uppercase
 
 
 # ======================================================================
-#  LOGIQUE CRYPTO
+#  LOGIQUE CRYPTO - BRIQUE 1
 # ======================================================================
-def clean(text: str) -> str:
-    """Majuscules A-Z uniquement : sans espaces, accents ni ponctuation."""
+def strip_accents_upper(text: str) -> str:
+    """Met en majuscules et retire les accents (garde espaces/ponctuation/chiffres)."""
     text = unicodedata.normalize("NFD", text)
     text = "".join(c for c in text if unicodedata.category(c) != "Mn")
-    return "".join(c for c in text.upper() if c in ALPHA)
+    return text.upper()
+
+
+def clean(text: str) -> str:
+    """Majuscules A-Z uniquement : sans espaces, accents ni ponctuation."""
+    return "".join(c for c in strip_accents_upper(text) if c in ALPHA)
 
 
 # ---------- César : C = (M + k) mod 26 ----------
@@ -34,7 +41,7 @@ def caesar_decrypt(msg: str, k: int) -> str:
     return caesar_encrypt(msg, -k)
 
 
-# ---------- Détection du texte "qui a du sens" (force brute) ----------
+# ---------- Détection du texte "qui a du sens" ----------
 FR_FREQ = dict(zip(ALPHA, [
     7.64, 0.90, 3.26, 3.67, 14.72, 1.07, 0.87, 0.74, 7.53, 0.55, 0.05, 5.46, 2.97,
     7.10, 5.80, 2.52, 1.36, 6.69, 7.95, 7.24, 6.31, 1.84, 0.05, 0.43, 0.13, 0.33]))
@@ -65,8 +72,9 @@ MAX_WORD = max(len(w) for w in FR_WORDS)
 
 
 def word_coverage(text: str) -> float:
-    """Découpe le texte (sans espaces) en mots français connus : plus c'est haut, mieux c'est."""
     n = len(text)
+    if n == 0:
+        return 0.0
     best = [0] * (n + 1)
     for i in range(1, n + 1):
         best[i] = best[i - 1]
@@ -78,7 +86,6 @@ def word_coverage(text: str) -> float:
 
 
 def french_score(text: str) -> float:
-    """Score de 'ressemblance au français' : plus il est HAUT, plus le texte est probable."""
     n = len(text)
     if n < 2:
         return -1e9
@@ -88,8 +95,15 @@ def french_score(text: str) -> float:
     return 3 * word_coverage(text) + 6 * bigrams - 0.25 * chi2 - 4 * abs(vowels - 0.45)
 
 
+def bigram_ratio(text: str) -> float:
+    """Part des paires de lettres consécutives qui sont des bigrammes français courants."""
+    t = clean(text)
+    if len(t) < 2:
+        return 0.0
+    return sum(t[i:i + 2] in BIGRAMS for i in range(len(t) - 1)) / (len(t) - 1)
+
+
 def caesar_bruteforce(msg: str):
-    """Teste les 25 clés. Retourne (liste [(k, texte)], meilleur (k, texte), top 3 classé)."""
     msg = clean(msg)
     results = [(k, caesar_decrypt(msg, k)) for k in range(1, 26)]
     ranked = sorted(results, key=lambda r: french_score(r[1]), reverse=True)
@@ -117,8 +131,6 @@ def sub_decrypt(msg: str, key: str) -> str:
 
 # ---------- Transposition par colonnes ----------
 def column_order(keyword: str):
-    """Indices des colonnes dans l'ordre alphabétique du mot-clé
-    (lettres identiques : ordre d'apparition)."""
     return sorted(range(len(keyword)), key=lambda i: (keyword[i], i))
 
 
@@ -139,20 +151,121 @@ def trans_decrypt(msg: str, keyword: str) -> str:
 
 
 # ======================================================================
-#  INTERFACE
+#  LOGIQUE CRYPTO - TP2 VIGENÈRE (PARTIE A, PARTIE B, BONUS)
 # ======================================================================
-BG = "#0a0e1a"
-SURFACE = "#0f1526"
-CARD = "#141b30"
-INPUT = "#0c1223"
-BORDER = "#253052"
-FG = "#e8ecf8"
-MUTED = "#8793b3"
-ACCENT = "#6366f1"
-ACCENT_H = "#7b7ef4"
-GHOST = "#222b4a"
-GHOST_H = "#2d3961"
+def vigenere_transform(text: str, key: str, decrypt: bool = False) -> str:
+    """
+    Partie A :
+    - Tout en majuscules, accents retirés.
+    - Espaces, chiffres et ponctuation recopiés tels quels.
+    - La clé n'avance que sur les lettres A-Z.
+    """
+    clean_key = clean(key)
+    if not clean_key:
+        raise ValueError("La clé Vigenère doit contenir au moins une lettre (A-Z).")
+
+    prepared = strip_accents_upper(text)
+    out = []
+    key_idx = 0
+    for ch in prepared:
+        if ch in ALPHA:
+            shift = ALPHA.index(clean_key[key_idx % len(clean_key)])
+            if decrypt:
+                shift = -shift
+            out.append(ALPHA[(ALPHA.index(ch) + shift) % 26])
+            key_idx += 1
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def vigenere_encrypt(text: str, key: str) -> str:
+    return vigenere_transform(text, key, decrypt=False)
+
+
+def vigenere_decrypt(text: str, key: str) -> str:
+    return vigenere_transform(text, key, decrypt=True)
+
+
+def vigenere_break(ciphertext: str, key_len: int):
+    """
+    Partie B : casseur par fréquence de 'E' dans L colonnes.
+    Retourne (key, details, plaintext).
+    """
+    if key_len < 1:
+        raise ValueError("La longueur L de la clé doit être supérieure ou égale à 1.")
+    letters = clean(ciphertext)
+    if not letters:
+        raise ValueError("Le texte chiffré ne contient aucune lettre A-Z.")
+
+    key_chars = []
+    details = []
+
+    for col in range(key_len):
+        col_letters = letters[col::key_len]
+        if not col_letters:
+            key_chars.append("A")
+            details.append((col + 1, "-", 0, "A"))
+            continue
+        counts = Counter(col_letters)
+        # Lettre la plus fréquente (en cas d'égalité, ordre alphabétique)
+        most_common_char, freq = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0]
+
+        # Sujet TP2 : la lettre la plus fréquente est supposée être
+        # un E chiffré. Décalage = lettre fréquente - E (modulo 26).
+        shift = (
+            ALPHA.index(most_common_char)
+            - ALPHA.index("E")
+        ) % 26
+        k_char = ALPHA[shift]
+        key_chars.append(k_char)
+        details.append((col + 1, most_common_char, freq, k_char))
+
+    found_key = "".join(key_chars)
+    plaintext = vigenere_decrypt(ciphertext, found_key)
+    return found_key, details, plaintext
+
+
+READABLE_THRESHOLD = 0.45  # part de bigrammes français courants au-delà de laquelle on juge le texte lisible
+
+
+def vigenere_scan(ciphertext: str, lmin: int = 2, lmax: int = 10):
+    """
+    Bonus : longueur inconnue. Essaie L = lmin..lmax avec le casseur.
+    Un texte est jugé lisible si bigram_ratio >= READABLE_THRESHOLD.
+    La bonne longueur est la PLUS PETITE qui donne un texte lisible
+    (les multiples de la vraie longueur donnent aussi un texte lisible).
+    Si aucune ne dépasse le seuil, on retient celle au meilleur score.
+    Retourne (liste de (L, clé, score, texte), L_retenue).
+    """
+    if not clean(ciphertext):
+        raise ValueError("Le texte chiffré ne contient aucune lettre A-Z.")
+    rows = []
+    for L in range(lmin, lmax + 1):
+        key, _, plain = vigenere_break(ciphertext, L)
+        rows.append((L, key, bigram_ratio(plain), plain))
+    readable = [r for r in rows if r[2] >= READABLE_THRESHOLD]
+    chosen = readable[0][0] if readable else max(rows, key=lambda r: r[2])[0]
+    return rows, chosen
+
+
+# ======================================================================
+#  INTERFACE DESKTOP (SIDEBAR + CARTES MODERNES)
+# ======================================================================
+BG = "#090d16"
+SIDEBAR_BG = "#0d1322"
+SURFACE = "#10182b"
+CARD = "#131c31"
+INPUT = "#0b1120"
+BORDER = "#22304f"
+FG = "#edf2ff"
+MUTED = "#8d9bb8"
+ACCENT = "#4f46e5"
+ACCENT_H = "#6366f1"
+GHOST = "#1d2842"
+GHOST_H = "#28375a"
 OK = "#34d399"
+BADGE_BG = "#1a2540"
 
 UI = "TkDefaultFont"
 MONO = "TkFixedFont"
@@ -161,7 +274,7 @@ MONO = "TkFixedFont"
 def pick_fonts():
     global UI, MONO
     fams = set(tkfont.families())
-    for f in ("Segoe UI", "SF Pro Text", "Helvetica Neue", "Inter", "Ubuntu", "Noto Sans", "DejaVu Sans"):
+    for f in ("Segoe UI", "SF Pro Text", "Inter", "Helvetica Neue", "Ubuntu", "Noto Sans", "DejaVu Sans"):
         if f in fams:
             UI = f
             break
@@ -180,9 +293,9 @@ def copy_text(widget, text, btn=None):
 
 
 class Btn(tk.Canvas):
-    """Bouton moderne aux coins arrondis avec effet de survol."""
+    """Bouton desktop arrondi avec effet de survol."""
 
-    def __init__(self, parent, text, command, kind="primary", bg=CARD, padx=18, height=36):
+    def __init__(self, parent, text, command, kind="primary", bg=CARD, padx=16, height=34):
         self._font = tkfont.Font(family=UI, size=10, weight="bold")
         self._padx, self._h = padx, height
         self.base_text = self.text = text
@@ -198,7 +311,7 @@ class Btn(tk.Canvas):
 
     def _draw(self):
         self.delete("all")
-        w, h, r = int(self["width"]), self._h, 10
+        w, h, r = int(self["width"]), self._h, 8
         pts = [r, 0, w - r, 0, w, 0, w, r, w, h - r, w, h, w - r, h, r, h, 0, h, 0, h - r, 0, r, 0, 0]
         self.create_polygon(pts, smooth=True, fill=self.current, outline=self.current)
         self.create_text(w / 2, h / 2, text=self.text, fill="white", font=self._font)
@@ -223,7 +336,6 @@ class Btn(tk.Canvas):
 
 
 def make_readonly(t: tk.Text):
-    """Zone de texte sélectionnable/copiable mais non modifiable."""
     def on_key(e):
         if e.state & 0x4 and e.keysym.lower() == "c":
             return None
@@ -249,38 +361,36 @@ def label(parent, text, size=10, bold=False, color=FG, bg=CARD, **kw):
 def entry(parent, var, width=24, mono=True, **kw):
     return tk.Entry(parent, textvariable=var, width=width, font=(MONO if mono else UI, 11),
                     bg=INPUT, fg=FG, insertbackground=FG, relief="flat", highlightthickness=1,
-                    highlightbackground=BORDER, highlightcolor=ACCENT, **kw)
+                    highlightbackground=BORDER, highlightcolor=ACCENT_H, **kw)
 
 
-def spin(parent, var):
-    return tk.Spinbox(parent, from_=0, to=25, width=4, textvariable=var, font=(MONO, 12, "bold"),
+def spin(parent, var, from_=0, to=25, width=5):
+    return tk.Spinbox(parent, from_=from_, to=to, width=width, textvariable=var, font=(MONO, 11, "bold"),
                       bg=INPUT, fg=FG, insertbackground=FG, relief="flat", justify="center",
                       buttonbackground=GHOST, highlightthickness=1, highlightbackground=BORDER,
-                      highlightcolor=ACCENT, wrap=True)
+                      highlightcolor=ACCENT_H, wrap=True)
 
 
 class TextArea(tk.Frame):
-    """Zone de texte avec titre ; en lecture seule elle a un bouton Copier."""
-
     def __init__(self, parent, title, height=3, readonly=False):
         super().__init__(parent, bg=CARD)
         head = tk.Frame(self, bg=CARD)
         head.pack(fill="x", pady=(0, 5))
         label(head, title, 9, True, MUTED).pack(side="left")
         self.readonly = readonly
-        self.text = tk.Text(self, height=height, wrap="char", font=(MONO, 12), bg=INPUT,
+        self.text = tk.Text(self, height=height, wrap="word", font=(MONO, 11), bg=INPUT,
                             fg=OK if readonly else FG, insertbackground=FG, relief="flat",
                             padx=10, pady=8, highlightthickness=1, highlightbackground=BORDER,
-                            highlightcolor=ACCENT, selectbackground=ACCENT, selectforeground="white")
+                            highlightcolor=ACCENT_H, selectbackground=ACCENT, selectforeground="white")
         self.text.pack(fill="x")
         if readonly:
             make_readonly(self.text)
             self.btn = Btn(head, "Copier", lambda: copy_text(self, self.get(), self.btn),
-                           kind="ghost", height=26, padx=12)
+                           kind="ghost", height=25, padx=12)
             self.btn.pack(side="right")
 
     def get(self):
-        return self.text.get("1.0", "end").strip()
+        return self.text.get("1.0", "end").rstrip("\n")
 
     def set(self, value):
         self.text.delete("1.0", "end")
@@ -291,7 +401,7 @@ def card(parent, title, subtitle=""):
     outer = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
     outer.pack(fill="x", padx=6, pady=8)
     inner = tk.Frame(outer, bg=CARD)
-    inner.pack(fill="x", padx=20, pady=18)
+    inner.pack(fill="x", padx=20, pady=16)
     label(inner, title, 13, True).pack(anchor="w")
     if subtitle:
         label(inner, subtitle, 9, False, MUTED).pack(anchor="w", pady=(2, 0))
@@ -306,8 +416,6 @@ def row(parent, pady=(12, 0)):
 
 
 class ScrollFrame(tk.Frame):
-    """Page défilante (molette de souris incluse)."""
-
     def __init__(self, parent):
         super().__init__(parent, bg=BG)
         self.canvas = tk.Canvas(self, bg=BG, highlightthickness=0)
@@ -346,11 +454,12 @@ class ScrollFrame(tk.Frame):
 
 
 # ======================================================================
+#  ONGLETS BRIQUE 1
+# ======================================================================
 class CaesarTab(tk.Frame):
     def __init__(self, master):
         super().__init__(master, bg=BG)
-        # ---------------- chiffrement ----------------
-        c = card(self, "Chiffrement", "C = (M + k) mod 26 — choisissez la clé k")
+        c = card(self, "Chiffrement César", "C = (M + k) mod 26 — choisissez la clé k")
         self.enc_in = TextArea(c, "MESSAGE CLAIR", 2)
         self.enc_in.pack(fill="x")
         r = row(c)
@@ -361,8 +470,7 @@ class CaesarTab(tk.Frame):
         self.enc_out = TextArea(c, "MESSAGE CHIFFRÉ", 2, readonly=True)
         self.enc_out.pack(fill="x", pady=(14, 0))
 
-        # ---------------- déchiffrement ----------------
-        d = card(self, "Déchiffrement", "Avec la clé connue, ou en testant les 25 clés (force brute)")
+        d = card(self, "Déchiffrement César", "Avec la clé connue, ou en testant les 25 clés (force brute)")
         self.dec_in = TextArea(d, "MESSAGE CHIFFRÉ", 2)
         self.dec_in.pack(fill="x")
         self.mode = tk.StringVar(value="key")
@@ -370,10 +478,9 @@ class CaesarTab(tk.Frame):
         for text, val in (("Avec la clé k", "key"), ("Force brute (25 clés)", "brute")):
             tk.Radiobutton(r, text=text, variable=self.mode, value=val, command=self._mode_changed,
                            font=(UI, 10), fg=FG, bg=CARD, selectcolor=INPUT, activebackground=CARD,
-                           activeforeground=ACCENT, highlightthickness=0, bd=0,
+                           activeforeground=ACCENT_H, highlightthickness=0, bd=0,
                            cursor="hand2").pack(side="left", padx=(0, 18))
 
-        # mode clé connue
         self.key_zone = tk.Frame(d, bg=CARD)
         r = row(self.key_zone)
         label(r, "Clé k").pack(side="left")
@@ -383,7 +490,6 @@ class CaesarTab(tk.Frame):
         self.dec_out = TextArea(self.key_zone, "MESSAGE CLAIR", 2, readonly=True)
         self.dec_out.pack(fill="x", pady=(14, 0))
 
-        # mode force brute
         self.brute_zone = tk.Frame(d, bg=CARD)
         r = row(self.brute_zone)
         Btn(r, "Lancer la force brute", self.brute).pack(side="left")
@@ -423,7 +529,6 @@ class CaesarTab(tk.Frame):
         self.results, self.best, self.top3, self.hidden = [], None, [], False
         self._mode_changed()
 
-    # ---- helpers ----
     def _mode_changed(self):
         self.key_zone.pack_forget()
         self.brute_zone.pack_forget()
@@ -449,7 +554,6 @@ class CaesarTab(tk.Frame):
         if k is not None:
             self.dec_out.set(caesar_decrypt(self.dec_in.get(), k))
 
-    # ---- force brute ----
     def brute(self):
         msg = clean(self.dec_in.get())
         if not msg:
@@ -462,7 +566,7 @@ class CaesarTab(tk.Frame):
                              tags=("best",) if k == self.best[0] else ())
         self.tree.selection_set(str(self.best[0]))
         self.tree.see(str(self.best[0]))
-        self.hidden = True       # on affiche d'abord tous les résultats
+        self.hidden = True
         self.toggle()
 
     def _selected(self):
@@ -499,18 +603,17 @@ class CaesarTab(tk.Frame):
             self.toggle_btn.set_text("Masquer les résultats")
 
 
-# ======================================================================
 class SubstitutionTab(tk.Frame):
     def __init__(self, master):
         super().__init__(master, bg=BG)
-        c = card(self, "Chiffrement", "La clé est un alphabet de 26 lettres, généré aléatoirement")
+        c = card(self, "Chiffrement par substitution", "La clé est un alphabet de 26 lettres, généré aléatoirement")
         self.enc_in = TextArea(c, "MESSAGE CLAIR", 2)
         self.enc_in.pack(fill="x")
         r = row(c)
         label(r, "Clé").pack(side="left")
         self.enc_key = tk.StringVar()
         entry(r, self.enc_key, 30, state="readonly", readonlybackground=INPUT).pack(side="left", padx=10, ipady=4)
-        Btn(r, "🎲 Générer", self.generate, kind="ghost").pack(side="left")
+        Btn(r, "Générer", self.generate, kind="ghost").pack(side="left")
         self.copy_key_btn = Btn(r, "Copier la clé", lambda: copy_text(self, self.enc_key.get(), self.copy_key_btn),
                                 kind="ghost")
         self.copy_key_btn.pack(side="left", padx=8)
@@ -518,7 +621,7 @@ class SubstitutionTab(tk.Frame):
         self.enc_out = TextArea(c, "MESSAGE CHIFFRÉ", 2, readonly=True)
         self.enc_out.pack(fill="x", pady=(14, 0))
 
-        d = card(self, "Déchiffrement", "Saisissez la clé de 26 lettres")
+        d = card(self, "Déchiffrement par substitution", "Saisissez la clé de 26 lettres")
         self.dec_in = TextArea(d, "MESSAGE CHIFFRÉ", 2)
         self.dec_in.pack(fill="x")
         r = row(d)
@@ -546,11 +649,10 @@ class SubstitutionTab(tk.Frame):
         self.dec_out.set(sub_decrypt(self.dec_in.get(), key))
 
 
-# ======================================================================
 class TranspositionTab(tk.Frame):
     def __init__(self, master):
         super().__init__(master, bg=BG)
-        c = card(self, "Chiffrement", "Écriture en lignes sous le mot-clé, lecture par colonnes (ordre alphabétique)")
+        c = card(self, "Chiffrement par transposition", "Écriture en lignes sous le mot-clé, lecture par colonnes (ordre alphabétique)")
         self.enc_in = TextArea(c, "MESSAGE CLAIR", 2)
         self.enc_in.pack(fill="x")
         r = row(c)
@@ -565,7 +667,7 @@ class TranspositionTab(tk.Frame):
                                   anchor="w", padx=12, pady=10)
         self.grid_view.pack(fill="x")
 
-        d = card(self, "Déchiffrement", "Saisissez le mot-clé")
+        d = card(self, "Déchiffrement par transposition", "Saisissez le mot-clé")
         self.dec_in = TextArea(d, "MESSAGE CHIFFRÉ", 2)
         self.dec_in.pack(fill="x")
         r = row(d)
@@ -610,7 +712,142 @@ class TranspositionTab(tk.Frame):
 
 
 # ======================================================================
-class BioShield(tk.Tk):
+#  ONGLET TP2 - VIGENÈRE (PARTIE A + PARTIE B + BONUS)
+# ======================================================================
+class VigenereTab(tk.Frame):
+    def __init__(self, master):
+        super().__init__(master, bg=BG)
+
+        # ---- Partie A ----
+        a = card(
+            self,
+            "TP2 · Partie A — Chiffrer et déchiffrer avec Vigenère",
+            "Majuscules sans accents · espaces, chiffres et ponctuation conservés · clé avancée uniquement sur les lettres",
+        )
+        self.va_in = TextArea(a, "TEXTE D'ENTRÉE (CLAIR OU CHIFFRÉ)", 3)
+        self.va_in.pack(fill="x")
+
+        r = row(a)
+        label(r, "Clé Vigenère").pack(side="left")
+        self.va_key = tk.StringVar(value="CLE")
+        entry(r, self.va_key, 24).pack(side="left", padx=10, ipady=4)
+        Btn(r, "Chiffrer", self.do_encrypt).pack(side="left")
+        Btn(r, "Déchiffrer", self.do_decrypt, kind="ghost").pack(side="left", padx=8)
+        Btn(r, "Exemple TP", self.load_sample_a, kind="ghost").pack(side="left")
+
+        self.va_out = TextArea(a, "RÉSULTAT VIGENÈRE", 3, readonly=True)
+        self.va_out.pack(fill="x", pady=(14, 0))
+
+        # ---- Partie B + Bonus (texte partagé) ----
+        b = card(
+            self,
+            "TP2 · Partie B — Casseur de Vigenère",
+            "L connue : découpe en L colonnes · lettre la plus fréquente = E chiffré · décalage = lettre − E (mod 26)",
+        )
+        self.vb_in = TextArea(b, "TEXTE CHIFFRÉ (EN FRANÇAIS, ASSEZ LONG)", 4)
+        self.vb_in.pack(fill="x")
+
+        rb = row(b)
+        label(rb, "Longueur de clé L").pack(side="left")
+        self.vb_len = tk.StringVar(value="6")
+        spin(rb, self.vb_len, from_=1, to=30, width=5).pack(side="left", padx=10)
+        Btn(rb, "Retrouver la clé & déchiffrer", self.do_break).pack(side="left")
+
+        rs = row(b)
+        label(rs, "Bonus · L inconnue :", 10, True, MUTED).pack(side="left")
+        Btn(rs, "Essayer L = 2 à 10", self.do_scan, kind="ghost").pack(side="left", padx=10)
+
+        self.key_banner = label(b, "Clé retrouvée : —", 12, True, OK)
+        self.key_banner.pack(anchor="w", pady=(14, 6))
+
+        self.cols_view = tk.Label(
+            b,
+            text="Détail : aucune analyse effectuée.",
+            font=(MONO, 10), bg=INPUT, fg=MUTED, justify="left", anchor="w", padx=12, pady=10,
+        )
+        self.cols_view.pack(fill="x")
+
+        self.vb_out = TextArea(b, "TEXTE DÉCHIFFRÉ", 4, readonly=True)
+        self.vb_out.pack(fill="x", pady=(14, 0))
+
+    def load_sample_a(self):
+        self.va_key.set("CLE")
+        self.va_in.set("ATTAQUE A L'AUBE")
+        self.do_encrypt()
+
+    def _get_key(self):
+        kw = clean(self.va_key.get())
+        if not kw:
+            messagebox.showerror("Clé invalide", "Entrez une clé contenant au moins une lettre A-Z.")
+            return None
+        return kw
+
+    def do_encrypt(self):
+        kw = self._get_key()
+        if not kw:
+            return
+        try:
+            self.va_out.set(vigenere_encrypt(self.va_in.get(), kw))
+        except ValueError as e:
+            messagebox.showerror("Erreur Vigenère", str(e))
+
+    def do_decrypt(self):
+        kw = self._get_key()
+        if not kw:
+            return
+        try:
+            self.va_out.set(vigenere_decrypt(self.va_in.get(), kw))
+        except ValueError as e:
+            messagebox.showerror("Erreur Vigenère", str(e))
+
+    def do_break(self):
+        cipher = self.vb_in.get()
+        if not clean(cipher):
+            messagebox.showinfo("BioShield", "Collez d'abord un texte chiffré pour lancer le casseur.")
+            return
+        try:
+            L = int(self.vb_len.get())
+            key, details, plain = vigenere_break(cipher, L)
+        except ValueError as e:
+            messagebox.showerror("Paramètre invalide", str(e))
+            return
+
+        self.key_banner.config(text=f"Clé retrouvée (L = {L}) : {key}")
+        lines = [
+            f"Colonne {col:02d} : max = '{ch}' ({freq}x)  ->  décalage ({ch} - E) mod 26  ->  lettre '{k_ch}'"
+            for col, ch, freq, k_ch in details
+        ]
+        self.cols_view.config(text="\n".join(lines), fg=FG)
+        self.vb_out.set(plain)
+
+    def do_scan(self):
+        cipher = self.vb_in.get()
+        if not clean(cipher):
+            messagebox.showinfo("BioShield", "Collez d'abord un texte chiffré pour lancer le balayage.")
+            return
+        try:
+            rows, chosen = vigenere_scan(cipher, 2, 10)
+        except ValueError as e:
+            messagebox.showerror("Paramètre invalide", str(e))
+            return
+
+        lines = []
+        for L, key, score, plain in rows:
+            mark = "✔" if L == chosen else " "
+            ok = "lisible" if score >= READABLE_THRESHOLD else "illisible"
+            lines.append(f"{mark} L = {L:2d} | clé {key:<10} | score {score:.2f} ({ok}) | {plain[:38].replace(chr(10), ' ')}")
+        self.cols_view.config(text="\n".join(lines), fg=FG)
+
+        best = next(r for r in rows if r[0] == chosen)
+        self.vb_len.set(str(chosen))
+        self.key_banner.config(text=f"Longueur retenue : L = {chosen}  ·  Clé : {best[1]}")
+        self.vb_out.set(best[3])
+
+
+# ======================================================================
+#  APPLICATION DESKTOP PRINCIPALE (SIDEBAR GAUCHE + ZONE CONTENU)
+# ======================================================================
+class BioShieldApp(tk.Tk):
     def __init__(self):
         if sys.platform == "win32":
             try:
@@ -620,11 +857,12 @@ class BioShield(tk.Tk):
                 pass
         super().__init__()
         pick_fonts()
-        self.title("BioShield")
-        self.geometry("1000x820")
-        self.minsize(880, 640)
+        self.title("BioShield — CryptoBox Desktop")
+        self.geometry("1120x820")
+        self.minsize(920, 640)
         self.configure(bg=BG)
         self._style()
+
         self.welcome = self._build_welcome()
         self.main = self._build_main()
         self.welcome.pack(fill="both", expand=True)
@@ -642,71 +880,103 @@ class BioShield(tk.Tk):
                     arrowcolor=MUTED, lightcolor=GHOST, darkcolor=GHOST, relief="flat")
         s.map("Vertical.TScrollbar", background=[("active", GHOST_H)])
 
-    # ---------- accueil ----------
     def _build_welcome(self):
         f = tk.Frame(self, bg=BG)
         box = tk.Frame(f, bg=BG)
         box.place(relx=0.5, rely=0.5, anchor="center")
-        tk.Label(box, text="🛡", font=("Segoe UI Emoji", 70), bg=BG, fg=ACCENT).pack()
+
+        tk.Label(box, text="🛡", font=("Segoe UI Emoji", 68), bg=BG, fg=ACCENT_H).pack()
         tk.Label(box, text="BioShield", font=(UI, 38, "bold"), bg=BG, fg=FG).pack(pady=(4, 0))
-        tk.Label(box, text="Bienvenue — CryptoBox · brique 1", font=(UI, 14), bg=BG, fg=MUTED).pack(pady=(2, 22))
+        tk.Label(box, text="CryptoBox · Brique 1 + TP2 Vigenère", font=(UI, 14), bg=BG, fg=MUTED).pack(pady=(4, 20))
+
         chips = tk.Frame(box, bg=BG)
-        chips.pack(pady=(0, 30))
-        for t in ("César", "Substitution", "Transposition"):
-            tk.Label(chips, text=t, font=(UI, 10, "bold"), bg=GHOST, fg=FG, padx=14, pady=6).pack(side="left", padx=5)
-        Btn(box, "Continuer  →", self._go_main, bg=BG, padx=40, height=46).pack()
-        tk.Label(box, text="Chiffrez, déchiffrez et cassez des messages classiques.",
-                 font=(UI, 10), bg=BG, fg=MUTED).pack(pady=(28, 0))
+        chips.pack(pady=(0, 28))
+        for t in ("César", "Substitution", "Transposition", "Vigenère", "Casseur L", "Bonus L inconnue"):
+            tk.Label(chips, text=t, font=(UI, 10, "bold"), bg=BADGE_BG, fg=FG,
+                     padx=13, pady=6).pack(side="left", padx=4)
+
+        Btn(box, "Ouvrir l'application  →", self._go_main, bg=BG, padx=36, height=46).pack()
+        tk.Label(box, text="Application bureau autonome — aucune dépendance externe.",
+                 font=(UI, 10), bg=BG, fg=MUTED).pack(pady=(24, 0))
         return f
 
     def _go_main(self):
         self.welcome.pack_forget()
         self.main.pack(fill="both", expand=True)
 
-    # ---------- principal ----------
     def _build_main(self):
-        f = tk.Frame(self, bg=BG)
-        head = tk.Frame(f, bg=BG)
-        head.pack(fill="x", padx=26, pady=(18, 0))
-        tk.Label(head, text="🛡 BioShield", font=(UI, 18, "bold"), bg=BG, fg=FG).pack(side="left")
-        tk.Label(head, text="A–Z uniquement · espaces et accents retirés automatiquement",
-                 font=(UI, 9), bg=BG, fg=MUTED).pack(side="right")
+        root = tk.Frame(self, bg=BG)
 
-        bar = tk.Frame(f, bg=BG)
-        bar.pack(fill="x", padx=26, pady=(14, 0))
-        tk.Frame(f, bg=BORDER, height=1).pack(fill="x", padx=26)
-        body = tk.Frame(f, bg=BG)
-        body.pack(fill="both", expand=True, padx=20, pady=(6, 14))
+        sidebar = tk.Frame(root, bg=SIDEBAR_BG, width=230, highlightbackground=BORDER, highlightthickness=1)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
 
-        self.pages, self.tab_btns = {}, {}
-        for name, cls in (("1 · César", CaesarTab), ("2 · Substitution", SubstitutionTab),
-                          ("3 · Transposition", TranspositionTab)):
+        brand = tk.Frame(sidebar, bg=SIDEBAR_BG)
+        brand.pack(fill="x", padx=18, pady=(22, 16))
+        tk.Label(brand, text="🛡 BioShield", font=(UI, 16, "bold"), bg=SIDEBAR_BG, fg=FG).pack(anchor="w")
+        tk.Label(brand, text="CryptoBox · Desktop", font=(UI, 9), bg=SIDEBAR_BG, fg=MUTED).pack(anchor="w", pady=(2, 0))
+
+        tk.Frame(sidebar, bg=BORDER, height=1).pack(fill="x", padx=14, pady=(0, 12))
+        tk.Label(sidebar, text="MODULES", font=(UI, 8, "bold"), bg=SIDEBAR_BG, fg=MUTED).pack(anchor="w", padx=18, pady=(0, 6))
+
+        right = tk.Frame(root, bg=BG)
+        right.pack(side="left", fill="both", expand=True)
+
+        top = tk.Frame(right, bg=SURFACE, height=54, highlightbackground=BORDER, highlightthickness=1)
+        top.pack(fill="x")
+        top.pack_propagate(False)
+        self.header_title = tk.Label(top, text="", font=(UI, 13, "bold"), bg=SURFACE, fg=FG)
+        self.header_title.pack(side="left", padx=22)
+        tk.Label(top, text="Sans bibliothèque crypto · Python Tkinter", font=(UI, 9), bg=SURFACE, fg=MUTED).pack(side="right", padx=22)
+
+        body = tk.Frame(right, bg=BG)
+        body.pack(fill="both", expand=True, padx=16, pady=12)
+
+        modules = [
+            ("1 · César", "Chiffrement César & Force Brute", CaesarTab),
+            ("2 · Substitution", "Substitution Monoalphabétique", SubstitutionTab),
+            ("3 · Transposition", "Transposition par Colonnes", TranspositionTab),
+            ("4 · Vigenère (TP2)", "Vigenère, Casseur L connue & L inconnue", VigenereTab),
+        ]
+
+        self.pages, self.nav_items = {}, {}
+        for short_name, full_title, cls in modules:
             sf = ScrollFrame(body)
             cls(sf.inner).pack(fill="x")
-            self.pages[name] = sf
-            holder = tk.Frame(bar, bg=BG, cursor="hand2")
-            holder.pack(side="left", padx=(0, 22))
-            lab = tk.Label(holder, text=name, font=(UI, 11, "bold"), bg=BG, fg=MUTED, cursor="hand2")
-            lab.pack(pady=(0, 6))
-            underline = tk.Frame(holder, bg=BG, height=3)
-            underline.pack(fill="x")
-            for w in (holder, lab):
-                w.bind("<Button-1>", lambda e, n=name: self.show_tab(n))
-            self.tab_btns[name] = (lab, underline)
+            self.pages[short_name] = (sf, full_title)
+
+            item = tk.Frame(sidebar, bg=SIDEBAR_BG, cursor="hand2")
+            item.pack(fill="x", padx=10, pady=3)
+            indicator = tk.Frame(item, bg=SIDEBAR_BG, width=4, height=34)
+            indicator.pack(side="left")
+            lbl = tk.Label(item, text=short_name, font=(UI, 10, "bold"), bg=SIDEBAR_BG, fg=MUTED,
+                           anchor="w", padx=10, pady=8, cursor="hand2")
+            lbl.pack(side="left", fill="x", expand=True)
+
+            for w in (item, indicator, lbl):
+                w.bind("<Button-1>", lambda e, n=short_name: self.show_tab(n))
+            self.nav_items[short_name] = (item, indicator, lbl)
+
         self.show_tab("1 · César")
-        return f
+        return root
 
     def show_tab(self, name):
-        for n, page in self.pages.items():
+        for n, (page, _) in self.pages.items():
             page.pack_forget()
-            lab, line = self.tab_btns[n]
-            lab.config(fg=MUTED)
-            line.config(bg=BG)
-        self.pages[name].pack(fill="both", expand=True)
-        lab, line = self.tab_btns[name]
-        lab.config(fg=FG)
-        line.config(bg=ACCENT)
+            item, indicator, lbl = self.nav_items[n]
+            item.config(bg=SIDEBAR_BG)
+            indicator.config(bg=SIDEBAR_BG)
+            lbl.config(bg=SIDEBAR_BG, fg=MUTED)
+
+        page, full_title = self.pages[name]
+        page.pack(fill="both", expand=True)
+        self.header_title.config(text=full_title)
+
+        item, indicator, lbl = self.nav_items[name]
+        item.config(bg=GHOST)
+        indicator.config(bg=ACCENT_H)
+        lbl.config(bg=GHOST, fg=FG)
 
 
 if __name__ == "__main__":
-    BioShield().mainloop()
+    BioShieldApp().mainloop()

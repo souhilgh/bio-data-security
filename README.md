@@ -176,8 +176,8 @@ bio-data-security/
 
 ## 👨‍💻 Auteur & Contexte Académique
 
-* **Développé par :** [Souhil Gherbi](https://github.com/souhilgh)
+* **Développé par :** [Souhil Gherbi et Adel Chahboune](https://github.com/souhilgh)
 
-* **Formation :** Master 2 Bioinformatique — Faculté des Sciences Biologiques (FSB), **USTHB**
+* **Formation :** Master 2 Bioinformatique **USTHB**
 
 * **Module :** BSD — *Bioinformatics & Data Security*

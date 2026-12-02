@@ -24,7 +24,6 @@ Conçue **sans aucune bibliothèque de cryptographie externe** (ni `cryptography
 
 ## 📸 Aperçu de l'interface
 
-> 💡 *Pour afficher vos captures d'écran sur GitHub, créez un dossier `assets/` à la racine du dépôt et enregistrez-y vos images aux noms indiqués ci-dessous.*
 
 | 🏠 Écran d'accueil & Navigation | 🔐 Module 1 — César & Force Brute |
 | :---: | :---: |

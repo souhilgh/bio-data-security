@@ -3,15 +3,17 @@
 BioShield - CryptoBox (Brique 1 + TP2 Vigenère)
 César, Substitution, Transposition par colonnes, Vigenère + Casseur de Vigenère
 (L connue, ou L inconnue avec balayage automatique L = 2..10)
-Sans bibliothèque de cryptographie. Interface : Tkinter.   Lancer :  python app_final.py
+Sans bibliothèque de cryptographie. Interface : Tkinter.   Lancer :  python bioshield.py
 """
 from collections import Counter
+import hashlib
+import itertools
 import random
 import string
 import sys
 import unicodedata
 import tkinter as tk
-from tkinter import ttk, messagebox
+from tkinter import ttk, messagebox, filedialog
 from tkinter import font as tkfont
 
 ALPHA = string.ascii_uppercase
@@ -211,13 +213,26 @@ def vigenere_break(ciphertext: str, key_len: int):
         # Lettre la plus fréquente (en cas d'égalité, ordre alphabétique)
         most_common_char, freq = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0]
 
-        # Sujet TP2 : la lettre la plus fréquente est supposée être
-        # un E chiffré. Décalage = lettre fréquente - E (modulo 26).
-        shift = (
-            ALPHA.index(most_common_char)
-            - ALPHA.index("E")
-        ) % 26
-        k_char = ALPHA[shift]
+        # Tester les 26 décalages possibles puis retenir celui dont la
+        # colonne déchiffrée est la plus proche des fréquences françaises.
+        n = len(col_letters)
+        best_shift = 0
+        best_chi2 = float("inf")
+        for shift in range(26):
+            candidate = "".join(
+                ALPHA[(ALPHA.index(ch) - shift) % 26]
+                for ch in col_letters
+            )
+            chi2 = sum(
+                ((candidate.count(letter) - frequency * n / 100) ** 2
+                 / (frequency * n / 100))
+                for letter, frequency in zip(ALPHA, FR_FREQ.values())
+            )
+            if chi2 < best_chi2:
+                best_chi2 = chi2
+                best_shift = shift
+
+        k_char = ALPHA[best_shift]
         key_chars.append(k_char)
         details.append((col + 1, most_common_char, freq, k_char))
 
@@ -247,6 +262,117 @@ def vigenere_scan(ciphertext: str, lmin: int = 2, lmax: int = 10):
     readable = [r for r in rows if r[2] >= READABLE_THRESHOLD]
     chosen = readable[0][0] if readable else max(rows, key=lambda r: r[2])[0]
     return rows, chosen
+
+
+# ======================================================================
+#  LOGIQUE CRYPTO - TP3 : RSA JOUET + EMPREINTES SHA-256
+# ======================================================================
+def rsa_valid_e(e: int, phi: int) -> bool:
+    """Vérifie qu'aucun entier de 2 à e ne divise à la fois e et phi."""
+    if e < 2:
+        return False
+    for k in range(2, e + 1):
+        if e % k == 0 and phi % k == 0:
+            return False
+    return True
+
+
+def rsa_find_d(e: int, phi: int) -> int:
+    """Cherche d = 1, 2, 3... jusqu'à (e * d) mod phi == 1."""
+    d = 1
+    while (e * d) % phi != 1:
+        d += 1
+        if d > phi:
+            raise ValueError("Aucun d trouvé : e et φ ne sont pas premiers entre eux.")
+    return d
+
+
+def rsa_build_keys(p: int, q: int, e: int):
+    """Fabrique (n, φ, d) à partir de p, q et e."""
+    if p < 2 or q < 2:
+        raise ValueError("p et q doivent être des entiers supérieurs ou égaux à 2.")
+    n = p * q
+    phi = (p - 1) * (q - 1)
+    if phi == 0:
+        raise ValueError("φ doit être strictement positif.")
+    if not rsa_valid_e(e, phi):
+        raise ValueError("e invalide : un nombre de 2 à e divise à la fois e et φ.")
+    d = rsa_find_d(e, phi)
+    return n, phi, d
+
+
+def puissance_mod(m: int, e: int, n: int) -> int:
+    """m^e mod n par multiplications successives (sans pow)."""
+    if e < 0:
+        raise ValueError("L'exposant doit être positif.")
+    if n <= 0:
+        raise ValueError("Le module n doit être strictement positif.")
+    r = 1
+    for _ in range(e):
+        r = (r * m) % n
+    return r
+
+
+def rsa_encrypt_number(m: int, e: int, n: int) -> int:
+    return puissance_mod(m, e, n)
+
+
+def rsa_decrypt_number(c: int, d: int, n: int) -> int:
+    return puissance_mod(c, d, n)
+
+
+def rsa_encrypt_word(text: str, e: int, n: int):
+    """Chiffre chaque lettre seule : A = 0 … Z = 25. Il faut n > 25."""
+    if n <= 25:
+        raise ValueError("Il faut n > 25 pour chiffrer des lettres (A = 0 … Z = 25).")
+    letters = clean(text)
+    return [puissance_mod(ALPHA.index(ch), e, n) for ch in letters]
+
+
+def rsa_decrypt_word(numbers, d: int, n: int) -> str:
+    out = []
+    for c in numbers:
+        m = puissance_mod(int(c), d, n)
+        out.append(ALPHA[m] if 0 <= m < 26 else "?")
+    return "".join(out)
+
+
+def rsa_factor(n: int):
+    """Trouve p et q en essayant les diviseurs 2, 3, 4..."""
+    if n < 4:
+        raise ValueError("n doit être supérieur ou égal à 4.")
+    for k in range(2, int(n ** 0.5) + 1):
+        if n % k == 0:
+            return k, n // k
+    raise ValueError(f"{n} semble premier : impossible de le factoriser.")
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def sha256_compare(path1: str, path2: str):
+    h1 = sha256_file(path1)
+    h2 = sha256_file(path2)
+    return h1 == h2, h1, h2
+
+
+def sha256_crack_password(target: str):
+    """Essaie AAAA, AAAB … ZZZZ et renvoie le mot dont l'empreinte correspond."""
+    target = target.strip().lower()
+    for combo in itertools.product(ALPHA, repeat=4):
+        candidate = "".join(combo)
+        if hashlib.sha256(candidate.encode("utf-8")).hexdigest() == target:
+            return candidate
+    return None
 
 
 # ======================================================================
@@ -845,6 +971,323 @@ class VigenereTab(tk.Frame):
 
 
 # ======================================================================
+#  ONGLET TP3 - RSA JOUET + EMPREINTES SHA-256
+# ======================================================================
+class Tp3Tab(tk.Frame):
+    def __init__(self, master):
+        super().__init__(master, bg=BG)
+        self.rsa_n = self.rsa_phi = self.rsa_d = self.rsa_e = None
+
+        # ---------- Partie A : fabriquer les clés ----------
+        a = card(
+            self,
+            "TP3 · Partie A — RSA jouet",
+            "n = p × q · φ = (p − 1)(q − 1) · d cherché jusqu'à (e × d) mod φ = 1 · sans pow()",
+        )
+        r = row(a, pady=(0, 0))
+        label(r, "p").pack(side="left")
+        self.p_var = tk.StringVar(value="5")
+        entry(r, self.p_var, 7).pack(side="left", padx=(8, 16), ipady=4)
+        label(r, "q").pack(side="left")
+        self.q_var = tk.StringVar(value="11")
+        entry(r, self.q_var, 7).pack(side="left", padx=(8, 16), ipady=4)
+        label(r, "e").pack(side="left")
+        self.e_var = tk.StringVar(value="3")
+        entry(r, self.e_var, 7).pack(side="left", padx=(8, 16), ipady=4)
+        Btn(r, "Fabriquer les clés", self.build_keys).pack(side="left")
+        Btn(r, "Exemple 61/53/17", self.load_rsa_sample, kind="ghost").pack(side="left", padx=8)
+
+        self.key_banner = label(a, "Clés : —", 12, True, OK)
+        self.key_banner.pack(anchor="w", pady=(14, 0))
+        self.key_check = label(a, "Vérification de e et calcul de d en attente.", 9, False, MUTED)
+        self.key_check.pack(anchor="w", pady=(2, 0))
+
+        # ---------- Chiffrer / déchiffrer un nombre ----------
+        nb = card(self, "RSA · Un nombre", "c = puissance_mod(m, e, n) · m = puissance_mod(c, d, n)")
+        r = row(nb, pady=(0, 0))
+        label(r, "Nombre m ou c").pack(side="left")
+        self.num_var = tk.StringVar(value="9")
+        entry(r, self.num_var, 14).pack(side="left", padx=10, ipady=4)
+        Btn(r, "Chiffrer m", self.encrypt_number).pack(side="left")
+        Btn(r, "Déchiffrer c", self.decrypt_number, kind="ghost").pack(side="left", padx=8)
+        self.num_out = label(nb, "Résultat : —", 11, True, OK)
+        self.num_out.pack(anchor="w", pady=(10, 0))
+
+        # ---------- Chiffrer / déchiffrer un mot ----------
+        w = card(
+            self,
+            "RSA · Un mot (A = 0 … Z = 25)",
+            "Chaque lettre est chiffrée seule : 8 lettres → 8 nombres · il faut n > 25",
+        )
+        self.word_in = TextArea(w, "MOT A-Z  OU  NOMBRES SÉPARÉS PAR DES ESPACES", 2)
+        self.word_in.pack(fill="x")
+        r = row(w)
+        Btn(r, "Chiffrer le mot", self.encrypt_word).pack(side="left")
+        Btn(r, "Déchiffrer le mot", self.decrypt_word, kind="ghost").pack(side="left", padx=8)
+        self.word_out = TextArea(w, "RÉSULTAT", 2, readonly=True)
+        self.word_out.pack(fill="x", pady=(12, 0))
+
+        # ---------- Déchiffrer avec une clé privée n, d ----------
+        pv = card(
+            self,
+            "RSA · Déchiffrer avec une clé privée (n, d)",
+            "Cas du challenge : on connaît n et d et on donne les nombres du message chiffré",
+        )
+        r = row(pv, pady=(0, 0))
+        label(r, "n").pack(side="left")
+        self.pv_n = tk.StringVar(value="36503")
+        entry(r, self.pv_n, 14).pack(side="left", padx=(8, 16), ipady=4)
+        label(r, "d").pack(side="left")
+        self.pv_d = tk.StringVar(value="25127")
+        entry(r, self.pv_d, 14).pack(side="left", padx=(8, 16), ipady=4)
+        Btn(r, "Déchiffrer", self.decrypt_private).pack(side="left")
+        self.pv_in = TextArea(pv, "NOMBRES CHIFFRÉS (séparés par des espaces)", 2)
+        self.pv_in.pack(fill="x", pady=(12, 0))
+        self.pv_out = TextArea(pv, "MOT CLAIR", 2, readonly=True)
+        self.pv_out.pack(fill="x", pady=(12, 0))
+
+        # ---------- Casser une clé publique n, e ----------
+        br = card(
+            self,
+            "RSA · Casser une clé publique (n, e)",
+            "On essaie les diviseurs de n : 2, 3, 4… puis φ et d, et on déchiffre",
+        )
+        r = row(br, pady=(0, 0))
+        label(r, "n").pack(side="left")
+        self.br_n = tk.StringVar(value="23711")
+        entry(r, self.br_n, 14).pack(side="left", padx=(8, 16), ipady=4)
+        label(r, "e").pack(side="left")
+        self.br_e = tk.StringVar(value="11")
+        entry(r, self.br_e, 8).pack(side="left", padx=(8, 16), ipady=4)
+        Btn(r, "Factoriser n & déchiffrer", self.break_public).pack(side="left")
+        self.br_in = TextArea(br, "NOMBRES CHIFFRÉS (séparés par des espaces)", 2)
+        self.br_in.pack(fill="x", pady=(12, 0))
+        self.br_detail = label(br, "Détail : —", 9, False, MUTED, justify="left", anchor="w")
+        self.br_detail.pack(anchor="w", pady=(10, 0))
+        self.br_out = TextArea(br, "MOT CLAIR TROUVÉ", 2, readonly=True)
+        self.br_out.pack(fill="x", pady=(10, 0))
+
+        # ---------- Partie B : SHA-256 (texte + fichier) ----------
+        h = card(
+            self,
+            "TP3 · Partie B — Empreintes SHA-256",
+            "hashlib · empreinte d'un texte, empreinte d'un fichier",
+        )
+        self.hash_in = TextArea(h, "TEXTE À HACHER", 3)
+        self.hash_in.pack(fill="x")
+        r = row(h)
+        Btn(r, "Calculer SHA-256 du texte", self.hash_text).pack(side="left")
+        self.hash_text_out = TextArea(h, "EMPREINTE SHA-256", 2, readonly=True)
+        self.hash_text_out.pack(fill="x", pady=(12, 0))
+
+        r = row(h)
+        label(r, "Fichier").pack(side="left")
+        self.file_var = tk.StringVar()
+        entry(r, self.file_var, 46).pack(side="left", padx=10, ipady=4)
+        Btn(r, "Parcourir", self.browse_file, kind="ghost").pack(side="left")
+        Btn(r, "SHA-256 du fichier", self.hash_file).pack(side="left", padx=8)
+        self.hash_file_out = TextArea(h, "EMPREINTE DU FICHIER", 2, readonly=True)
+        self.hash_file_out.pack(fill="x", pady=(12, 0))
+
+        # ---------- Partie B : comparaison + bonus ----------
+        c = card(
+            self,
+            "TP3 · Partie B — Comparer deux fichiers & bonus",
+            "Deux empreintes identiques = fichiers identiques · AAAA → ZZZZ pour le mot de passe",
+        )
+        r = row(c, pady=(0, 0))
+        label(r, "Fichier 1").pack(side="left")
+        self.cmp1 = tk.StringVar()
+        entry(r, self.cmp1, 24).pack(side="left", padx=(8, 6), ipady=4)
+        Btn(r, "…", lambda: self.browse_into(self.cmp1), kind="ghost", padx=10, height=30).pack(side="left")
+        label(r, "Fichier 2").pack(side="left", padx=(12, 0))
+        self.cmp2 = tk.StringVar()
+        entry(r, self.cmp2, 24).pack(side="left", padx=(8, 6), ipady=4)
+        Btn(r, "…", lambda: self.browse_into(self.cmp2), kind="ghost", padx=10, height=30).pack(side="left")
+        Btn(r, "Comparer", self.compare_files).pack(side="left", padx=10)
+        self.cmp_result = label(c, "Comparaison : —", 11, True, MUTED)
+        self.cmp_result.pack(anchor="w", pady=(10, 0))
+
+        r = row(c)
+        label(r, "Bonus · empreinte cible").pack(side="left")
+        self.target_var = tk.StringVar()
+        entry(r, self.target_var, 52).pack(side="left", padx=10, ipady=4)
+        Btn(r, "Retrouver le mot de passe", self.crack_password).pack(side="left")
+        self.crack_result = label(c, "Mot de passe : —", 11, True, MUTED)
+        self.crack_result.pack(anchor="w", pady=(10, 0))
+
+    # ---------------- RSA ----------------
+    @staticmethod
+    def _parse_numbers(txt):
+        raw = txt.replace(",", " ").replace(";", " ").split()
+        if not raw:
+            raise ValueError("Aucun nombre à traiter.")
+        return [int(x) for x in raw]
+
+    def build_keys(self):
+        try:
+            p = int(self.p_var.get())
+            q = int(self.q_var.get())
+            e = int(self.e_var.get())
+        except ValueError:
+            messagebox.showerror("Valeur invalide", "p, q et e doivent être des entiers.")
+            return
+        try:
+            n, phi, d = rsa_build_keys(p, q, e)
+        except ValueError as err:
+            messagebox.showerror("Clés invalides", str(err))
+            return
+        self.rsa_n, self.rsa_phi, self.rsa_d, self.rsa_e = n, phi, d, e
+        self.key_banner.config(text=f"n = {n}    φ = {phi}    d = {d}")
+        self.key_check.config(
+            text=f"e = {e} accepté (aucun entier de 2 à e ne divise à la fois e et φ).  "
+                 f"(e × d) mod φ = {(e * d) % phi}."
+        )
+
+    def load_rsa_sample(self):
+        self.p_var.set("61")
+        self.q_var.set("53")
+        self.e_var.set("17")
+        self.build_keys()
+
+    def _need_keys(self):
+        if self.rsa_n is None:
+            messagebox.showinfo("RSA", "Fabriquez d'abord les clés (p, q, e).")
+            return False
+        return True
+
+    def encrypt_number(self):
+        if not self._need_keys():
+            return
+        try:
+            m = int(self.num_var.get())
+        except ValueError:
+            messagebox.showerror("Valeur invalide", "Le nombre doit être un entier.")
+            return
+        self.num_out.config(text=f"c = {rsa_encrypt_number(m, self.rsa_e, self.rsa_n)}")
+
+    def decrypt_number(self):
+        if not self._need_keys():
+            return
+        try:
+            c = int(self.num_var.get())
+        except ValueError:
+            messagebox.showerror("Valeur invalide", "Le nombre doit être un entier.")
+            return
+        self.num_out.config(text=f"m = {rsa_decrypt_number(c, self.rsa_d, self.rsa_n)}")
+
+    def encrypt_word(self):
+        if not self._need_keys():
+            return
+        try:
+            nums = rsa_encrypt_word(self.word_in.get(), self.rsa_e, self.rsa_n)
+        except ValueError as err:
+            messagebox.showerror("RSA", str(err))
+            return
+        if not nums:
+            messagebox.showinfo("RSA", "Entrez un mot contenant des lettres A-Z.")
+            return
+        self.word_out.set(" ".join(str(x) for x in nums))
+
+    def decrypt_word(self):
+        if not self._need_keys():
+            return
+        try:
+            numbers = self._parse_numbers(self.word_in.get())
+        except ValueError:
+            messagebox.showerror("Valeur invalide", "Entrez des nombres séparés par des espaces.")
+            return
+        self.word_out.set(rsa_decrypt_word(numbers, self.rsa_d, self.rsa_n))
+
+    def decrypt_private(self):
+        try:
+            n = int(self.pv_n.get())
+            d = int(self.pv_d.get())
+            numbers = self._parse_numbers(self.pv_in.get())
+        except ValueError:
+            messagebox.showerror("Valeur invalide", "Vérifiez n, d et les nombres du message.")
+            return
+        try:
+            self.pv_out.set(rsa_decrypt_word(numbers, d, n))
+        except ValueError as err:
+            messagebox.showerror("RSA", str(err))
+
+    def break_public(self):
+        try:
+            n = int(self.br_n.get())
+            e = int(self.br_e.get())
+            numbers = self._parse_numbers(self.br_in.get())
+        except ValueError:
+            messagebox.showerror("Valeur invalide", "Vérifiez n, e et les nombres du message.")
+            return
+        try:
+            p, q = rsa_factor(n)
+            phi = (p - 1) * (q - 1)
+            d = rsa_find_d(e, phi)
+        except ValueError as err:
+            messagebox.showerror("Casse RSA", str(err))
+            return
+        self.br_detail.config(
+            text=f"p = {p}   q = {q}   φ = {phi}   d = {d}   (e × d mod φ = {(e * d) % phi})"
+        )
+        self.br_out.set(rsa_decrypt_word(numbers, d, n))
+
+    # ---------------- SHA-256 ----------------
+    def hash_text(self):
+        self.hash_text_out.set(sha256_text(self.hash_in.get()))
+
+    def browse_file(self):
+        path = filedialog.askopenfilename(title="Choisir un fichier")
+        if path:
+            self.file_var.set(path)
+
+    def hash_file(self):
+        path = self.file_var.get().strip().strip('"')
+        if not path:
+            messagebox.showinfo("SHA-256", "Choisissez d'abord un fichier.")
+            return
+        try:
+            self.hash_file_out.set(sha256_file(path))
+        except OSError as err:
+            messagebox.showerror("Fichier", str(err))
+
+    @staticmethod
+    def browse_into(var):
+        path = filedialog.askopenfilename(title="Choisir un fichier")
+        if path:
+            var.set(path)
+
+    def compare_files(self):
+        p1 = self.cmp1.get().strip().strip('"')
+        p2 = self.cmp2.get().strip().strip('"')
+        if not p1 or not p2:
+            messagebox.showinfo("SHA-256", "Indiquez les deux fichiers à comparer.")
+            return
+        try:
+            same, h1, h2 = sha256_compare(p1, p2)
+        except OSError as err:
+            messagebox.showerror("Fichier", str(err))
+            return
+        if same:
+            self.cmp_result.config(text=f"✔ Fichiers identiques — {h1}", fg=OK)
+        else:
+            self.cmp_result.config(text=f"✘ Fichiers différents\n{h1}\n{h2}", fg="#f87171")
+
+    def crack_password(self):
+        target = self.target_var.get().strip()
+        if len(target) != 64:
+            messagebox.showinfo("Bonus", "Collez une empreinte SHA-256 de 64 caractères hexadécimaux.")
+            return
+        self.crack_result.config(text="Recherche AAAA → ZZZZ…", fg=MUTED)
+        self.update_idletasks()
+        found = sha256_crack_password(target)
+        if found:
+            self.crack_result.config(text=f"✔ Mot de passe trouvé : {found}", fg=OK)
+        else:
+            self.crack_result.config(text="✘ Aucun mot de 4 lettres ne correspond.", fg="#f87171")
+
+
+# ======================================================================
 #  APPLICATION DESKTOP PRINCIPALE (SIDEBAR GAUCHE + ZONE CONTENU)
 # ======================================================================
 class BioShieldApp(tk.Tk):
@@ -891,7 +1334,7 @@ class BioShieldApp(tk.Tk):
 
         chips = tk.Frame(box, bg=BG)
         chips.pack(pady=(0, 28))
-        for t in ("César", "Substitution", "Transposition", "Vigenère", "Casseur L", "Bonus L inconnue"):
+        for t in ("César", "Substitution", "Transposition", "Vigenère", "Casseur L", "RSA jouet", "SHA-256"):
             tk.Label(chips, text=t, font=(UI, 10, "bold"), bg=BADGE_BG, fg=FG,
                      padx=13, pady=6).pack(side="left", padx=4)
 
@@ -937,6 +1380,7 @@ class BioShieldApp(tk.Tk):
             ("2 · Substitution", "Substitution Monoalphabétique", SubstitutionTab),
             ("3 · Transposition", "Transposition par Colonnes", TranspositionTab),
             ("4 · Vigenère (TP2)", "Vigenère, Casseur L connue & L inconnue", VigenereTab),
+            ("5 · RSA & SHA-256 (TP3)", "RSA jouet & empreintes SHA-256", Tp3Tab),
         ]
 
         self.pages, self.nav_items = {}, {}

@@ -205,10 +205,241 @@ bio-data-security/
 └── README.md                  # Documentation complète du projet
 ```
 
+## 🕵️ TP4 — « L'interro a fuité » : Biométrie & Enquête (Team 36)
+
+> **🔎 Verdict de l'enquête :** la trace relevée sur la clé USB appartient à la **Team 47**, détentrice de la clé de Vigenère **`HETRE`**. Une fois le message déchiffré avec cette clé, le code est **`PISTACHE`**.
+
+### 📋 Contexte du TP
+
+Séance 4 du module BSD (*Biométrie : quand la clé, c'est vous*). Le sujet de l'examen a fuité : la police scientifique a retrouvé une clé USB portant une **trace de doigt** (un morceau d'empreinte, tourné, flou, avec des trous). Notre énoncé contient un message chiffré en **Vigenère** dont la clé est celle du coupable. Il faut donc :
+
+1. **identifier le propriétaire de la trace** en la comparant à une liste de suspects ;
+2. **déchiffrer le message** avec la clé de ce suspect ;
+3. **saisir le code** caché dans la phrase déchiffrée.
+
+Le coupable n'est **jamais** dans le carnet de départ : il faut échanger avec les autres teams (Discord) ou attendre le fichier de police, publié 24 h avant la fin de l'enquête et contenant toutes les empreintes de la promo.
+
+### 🧭 Démarche suivie
+
+```mermaid
+flowchart LR
+    A["Trace + empreintes des suspects"] --> B["Score de ressemblance pour chaque suspect"]
+    B --> C{"Meilleur score > 0,60 ?"}
+    C -- "Oui" --> D["Clé du coupable = clé de Vigenère"]
+    C -- "Non" --> G["Réponse : INCONNU"]
+    D --> E["Déchiffrement du message"]
+    E --> F["Phrase finale : LE CODE EST ..."]
+```
+
+### 🧮 Le score de ressemblance (programme fourni par le sujet)
+
+Le score compare le **centre de la trace** à chaque empreinte (le fond gris de la clé USB fausserait la comparaison) :
+
+1. Les deux images sont chargées en niveaux de gris et **réduites de moitié** (calcul plus rapide).
+2. La trace est **tournée** de −60° à +60° par pas de 3° (**41 angles testés**), car elle a été relevée dans une orientation quelconque.
+3. Pour chaque angle, on découpe le **centre** de la trace (de $h/4$ à $3h/4$ et de $w/4$ à $3w/4$).
+4. On fait glisser ce morceau sur toute l'empreinte (`cv2.matchTemplate`, méthode `TM_CCOEFF_NORMED`), qui calcule une corrélation normalisée :
+
+$$
+R(x, y) = \frac{\sum_{x', y'} T'(x', y') \cdot I'(x + x', y + y')}{\sqrt{\sum_{x', y'} T'(x', y')^2 \cdot \sum_{x', y'} I'(x + x', y + y')^2}}
+$$
+
+où $T'$ et $I'$ sont le morceau de trace et la zone de l'empreinte, centrés sur leur moyenne.
+
+5. Le **score final** est la valeur maximale de $R$ sur tous les angles et toutes les positions. Il est compris entre $-1$ et $1$ : plus il est proche de $1$, plus les deux images se superposent.
+
+**Règle de décision :** si un score dépasse **0,60**, l'empreinte est celle du coupable ; sinon personne de la promo n'a ce doigt et la réponse est `INCONNU`.
+
+> Dans notre programme `enquete.py`, la fonction `score()` reprend exactement cet algorithme. Elle retourne en plus l'angle, la position et le morceau de trace du meilleur appariement, ce qui sert à produire l'image annotée du bonus.
+
+### 🗂️ Notre carnet de départ (Team 36)
+
+| Team | Clé |
+| :---: | :---: |
+| Team 5 | `MENTHE` |
+| Team 4 | `OLIVIER` |
+| **Team 36 (nous)** | `SAPIN` |
+| Team 24 | `NOYER` |
+| Team 43 | `ACACIA` |
+
+Ces cinq empreintes, auxquelles s'ajoutent celles obtenues auprès des autres teams et dans le **fichier de police**, forment notre **liste de suspects** (dossier `tp4/empreintes/`, un fichier par clé : `HETRE.png`, `MENTHE.png`, etc.).
+
+### 📊 Tableau de tous les scores
+
+**Seuil utilisé : `0,60`**
+
+### 📊 Tableau complet des scores (49 empreintes testées)
+
+**Seuil utilisé : `0.60`** (`0,60`) — Résultats exportés depuis `scores.md` :
+
+| Fichier | Clé | Score | Verdict |
+|---|---|---|---|
+| HETRE.png | HETRE | 0.78 | AU-DESSUS du seuil |
+| TULIPE.png | TULIPE | 0.41 | rejeté |
+| CHENE.png | CHENE | 0.40 | rejeté |
+| ACACIA.png | ACACIA | 0.38 | rejeté |
+| SEQUOIA.png | SEQUOIA | 0.38 | rejeté |
+| SAFRAN.png | SAFRAN | 0.36 | rejeté |
+| MIMOSA.png | MIMOSA | 0.36 | rejeté |
+| PIMENT.png | PIMENT | 0.36 | rejeté |
+| CYPRES.png | CYPRES | 0.35 | rejeté |
+| ROMARIN.png | ROMARIN | 0.35 | rejeté |
+| ERABLE.png | ERABLE | 0.35 | rejeté |
+| NOYER.png | NOYER | 0.34 | rejeté |
+| TILLEUL.png | TILLEUL | 0.34 | rejeté |
+| COTON.png | COTON | 0.34 | rejeté |
+| EBENE.png | EBENE | 0.33 | rejeté |
+| VANILLE.png | VANILLE | 0.33 | rejeté |
+| CORIANDRE.png | CORIANDRE | 0.33 | rejeté |
+| POIVRIER.png | POIVRIER | 0.33 | rejeté |
+| ORCHIDEE.png | ORCHIDEE | 0.33 | rejeté |
+| MELEZE.png | MELEZE | 0.32 | rejeté |
+| LAVANDE.png | LAVANDE | 0.32 | rejeté |
+| ORANGER.png | ORANGER | 0.32 | rejeté |
+| PECHER.png | PECHER | 0.32 | rejeté |
+| AMANDE.png | AMANDE | 0.32 | rejeté |
+| MUSCADE.png | MUSCADE | 0.32 | rejeté |
+| OLIVIER.png | OLIVIER | 0.31 | rejeté |
+| ANIS.png | ANIS | 0.31 | rejeté |
+| FIGUIER.png | FIGUIER | 0.31 | rejeté |
+| CITRON.png | CITRON | 0.31 | rejeté |
+| SAPIN.png | SAPIN | 0.31 | rejeté |
+| PIVOINE.png | PIVOINE | 0.31 | rejeté |
+| MENTHE.png | MENTHE | 0.31 | rejeté |
+| CUMIN.png | CUMIN | 0.31 | rejeté |
+| MYRTILLE.png | MYRTILLE | 0.31 | rejeté |
+| BASILIC.png | BASILIC | 0.31 | rejeté |
+| BOULEAU.png | BOULEAU | 0.30 | rejeté |
+| FUSAIN.png | FUSAIN | 0.30 | rejeté |
+| CERISIER.png | CERISIER | 0.30 | rejeté |
+| BAMBOU.png | BAMBOU | 0.30 | rejeté |
+| LILAS.png | LILAS | 0.30 | rejeté |
+| PEUPLIER.png | PEUPLIER | 0.29 | rejeté |
+| FRAMBOISE.png | FRAMBOISE | 0.28 | rejeté |
+| GINGEMBRE.png | GINGEMBRE | 0.28 | rejeté |
+| JASMIN.png | JASMIN | 0.27 | rejeté |
+| PLATANE.png | PLATANE | 0.27 | rejeté |
+| NOISETTE.png | NOISETTE | 0.27 | rejeté |
+| CANNELLE.png | CANNELLE | 0.27 | rejeté |
+| GLYCINE.png | GLYCINE | 0.26 | rejeté |
+| TAMARIN.png | TAMARIN | 0.24 | rejeté |
+
+* **Seuil appliqué :** `0.60` (`1` empreinte au-dessus du seuil, `48` empreintes rejetées entre `0.24` et `0.41`, moyenne des rejetées : `0.32`).
+### 🎯 Le coupable : Team 47
+
+* **Clé identifiée :** `HETRE` (5 lettres, comme tous les noms d'arbres du TP)
+* **Score de la meilleure correspondance :** **X.XX** (bien au-dessus du seuil de 0,60)
+* **Rotation de la trace retrouvée :** **±XX°** par rapport à l'empreinte de référence
+* **Propriétaire :** **Team 47**, dont le nom est visible sous l'empreinte dans le fichier de police
+
+### 🔓 Déchiffrement du message (Vigenère)
+
+La clé `HETRE` est appliquée cycliquement sur les seules lettres `A–Z` du message (les espaces, la ponctuation et les retours à la ligne sont ignorés) :
+
+$$
+M_i = (C_i - k_{i \bmod 5}) \bmod 26 \qquad \text{avec } K = (H, E, T, R, E)
+$$
+
+Détail sur les sept premières lettres :
+
+| Position $i$ | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Chiffré $C_i$ | `L` | `R` | `J` | `L` | `I` | `A` | `I` |
+| Clé $k_{i \bmod 5}$ | `H` | `E` | `T` | `R` | `E` | `H` | `E` |
+| Clair $M_i$ | `E` | `N` | `Q` | `U` | `E` | `T` | `E` |
+
+**Message chiffré :**
+
+```text
+LRJLIAI MVVTMGVI : SI VFYWEUCI LXTZX BR
+XEWLMZEEUX YRVJINI, IA PX JYQIM VWA IG
+JIJYKZXL. PX TSKI XJX WMLKEJLX.
+```
+
+**Message déchiffré :**
+
+```text
+ENQUETE TERMINEE : LE COUPABLE ETAIT UN
+ENSEIGNANT FARCEUR, ET LE SUJET EST EN
+SECURITE. LE CODE EST PISTACHE.
+```
+
+La phrase déchiffrée est entièrement lisible en français, ce qui confirme que `HETRE` est bien la bonne clé (une mauvaise clé ne produit que du charabia).
+
+> ✅ **Code saisi sur la plateforme (« Enquête ; Le code ») : `PISTACHE`** *(ou `BSD{PISTACHE}`)*
+
+### ⚠️ Les pièges du TP : lesquels avons-nous rencontrés ?
+
+Le sujet prévoyait deux pièges. **Dans notre cas, nous n'en avons rencontré aucun** : une seule empreinte dépasse le seuil de 0,60 (celle de la clé `HETRE`), les autres restent en dessous, et le message déchiffré avec la clé du coupable est parfaitement lisible. Notre trace ne correspond donc ni à un *faux jumeau* ni à un *faux doigt*. Notre programme est toutefois conçu pour les traiter :
+
+| Piège | Symptôme dans les scores | Comment `enquete.py` réagit |
+| :--- | :--- | :--- |
+| 👯 **Le faux jumeau** : empreinte très ressemblante à celle du coupable, mais avec un score plus bas | Deux empreintes ont des scores élevés et proches | Le programme retient **le score le plus haut** et affiche un avertissement quand l'écart avec le deuxième est inférieur à 0,25. Le déchiffrement confirme le choix : avec la clé du jumeau, le texte reste illisible. |
+| 🫥 **Le faux doigt** : la trace n'appartient à personne de la promo | **Aucun** score ne dépasse 0,60 | Le programme affiche que personne n'a ce doigt et indique la réponse **`INCONNU`**, sans rien déchiffrer. |
+
+**Pourquoi le seuil de 0,60 compte :** c'est le compromis classique de la biométrie. Un seuil trop bas accepte à tort des personnes qui ne sont pas le bon suspect (*fausses acceptations*, comme avec un faux jumeau), tandis qu'un seuil trop haut rejette le vrai coupable à cause du flou ou des trous de la trace (*faux rejets*).
+
+### 🖼️ Bonus : l'empreinte du coupable annotée
+
+![Empreinte du coupable annotée](coupable_annote.png)
+
+L'image est produite automatiquement par `enquete.py` et contient :
+
+* **à gauche :** l'empreinte entière de la Team 47, avec tout ce qui est hors de la zone assombri et la **zone de la trace** entourée en rouge (coins jaunes, croix au centre) ;
+* **à droite, en haut :** le centre de la trace, **remis dans le bon sens** (rotation trouvée par le programme) ;
+* **à droite, au milieu :** la **zone correspondante** découpée dans l'empreinte du coupable ;
+* **à droite, en bas :** la **superposition** des deux (trace en rouge, empreinte en cyan) : plus le résultat est gris, mieux les deux images coïncident ;
+* **en haut :** un bandeau avec la clé, le score, l'angle de rotation et les coordonnées de la zone en pixels.
+
+**Où la trace a été prise :** sur la **[zone à compléter en regardant l'image : par exemple « partie centrale haute », « bord gauche », « zone proche du centre du doigt »]** de l'empreinte de la Team 47, avec une rotation d'environ **±XX°**.
+
+### 💻 Utilisation du programme du TP4
+
+> ⚠️ Contrairement à l'application principale (Python pur), `enquete.py` utilise **OpenCV** pour le traitement d'images, comme l'impose le sujet.
+
+```bash
+pip install opencv-python numpy
+python enquete.py --trace tp4/trace.png --dossier tp4/empreintes --message tp4/message.txt
+```
+
+| Paramètre | Rôle |
+| :--- | :--- |
+| `--trace` | Image de la trace relevée sur la clé USB |
+| `--dossier` | Dossier des empreintes des suspects, nommées `CLE.png` ou `NOMTEAM_CLE.png` (la clé est lue dans le nom du fichier) |
+| `--message` | Fichier texte contenant le message chiffré |
+
+**Fichiers produits :**
+
+* `scores.md` : tableau de tous les scores et seuil utilisé ;
+* `coupable_annote.png` : image détaillée du bonus (créée uniquement si un coupable est trouvé) ;
+* dans le terminal : le classement, le coupable, le texte déchiffré et le code à saisir.
+
+### 📂 Structure des fichiers du TP4
+
+```text
+bio-data-security/
+│
+├── enquete.py                 # Programme du TP4 : scores, coupable, déchiffrement Vigenère, image annotée
+└── tp4/
+    ├── trace.png              # Trace relevée sur la clé USB
+    ├── message.txt            # Message chiffré (Vigenère) de l'énoncé
+    ├── empreintes/            # Empreintes des suspects (CLE.png)
+    ├── scores.md              # Tableau des scores généré par le programme
+    └── coupable_annote.png    # Empreinte du coupable annotée (bonus)
+```
+
+### 🧠 Ce que ce TP nous a appris
+
+* Une empreinte n'est pas comparée « pixel pour pixel » mais avec un **score de similarité** et un **seuil de décision** : la biométrie est probabiliste, jamais exacte à 100 %.
+* La **rotation** et le **recadrage sur le centre** de la trace sont indispensables pour comparer une trace partielle et mal orientée.
+* Contrairement à un mot de passe, une empreinte ne peut pas être changée en cas de fuite, d'où l'importance de la protéger.
+* La biométrie et la cryptographie se combinent ici : le résultat de la comparaison fournit la **clé** qui permet de lire le message.
+
+
 ## 👨‍💻 Auteurs & Contexte Académique
 
 * **Développé par :** [Souhil Gherbi](https://github.com/souhilgh) et **Adel Chahboune**
 
 * **Formation :** Master 2 Bioinformatique — **USTHB**
 
-* **Module :** BSD — *Bioinformatics & Data Security*
+* **Module :** BSD 
